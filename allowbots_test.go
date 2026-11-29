@@ -18,8 +18,8 @@ import (
 	"testing"
 
 	vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v2"
-	vpndetection "github.com/vpndetection-io/sdk-go/v5"
-	"github.com/vpndetection-io/sdk-go/v5/middleware"
+	vpndetection "github.com/vpndetection-io/sdk-go/v6"
+	"github.com/vpndetection-io/sdk-go/v6/middleware"
 )
 
 const googlebot = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"

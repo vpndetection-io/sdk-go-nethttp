@@ -20,8 +20,8 @@ import (
 	"time"
 
 	vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v2"
-	vpndetection "github.com/vpndetection-io/sdk-go/v5"
-	"github.com/vpndetection-io/sdk-go/v5/middleware"
+	vpndetection "github.com/vpndetection-io/sdk-go/v6"
+	"github.com/vpndetection-io/sdk-go/v6/middleware"
 )
 
 const publicIP = "45.83.91.1"
@@ -32,6 +32,9 @@ type answer struct {
 	IsBogon  bool   `json:"is_bogon"`
 	Err      string `json:"err"`
 	Attached bool   `json:"attached"`
+	// Whether the lookup carries an answer: a failed one, a capped one included,
+	// carries none.
+	Answered bool `json:"answered"`
 }
 
 // A stand-in API that answers every lookup the same way and records the
@@ -112,7 +115,8 @@ func serve(t *testing.T, options vpndetectionhttp.Options) func(headers map[stri
 		if lookup != nil {
 			out.IP = lookup.IP
 			if lookup.Result != nil {
-				out.IsVpn = lookup.Result.IsVpn
+				out.Answered = true
+				out.IsVpn = vpndetection.BoolValue(lookup.Result.IsVpn)
 				out.IsBogon = lookup.Result.IsBogon
 			}
 			if lookup.Err != nil {
@@ -322,9 +326,8 @@ func TestFailClosedBlocksOnAFailedLookup(t *testing.T) {
 	}
 }
 
-// An answer without a key leaves out the AS's type, and the type reads as an
-// empty string there: a condition on it, an empty string included, never
-// matches, and the member is reported by its path, said once as a warning and
+// An answer without a key leaves out the AS's type, which is nil there: a
+// condition on it, an empty string included, never matches, and the member is reported by its path, said once as a warning and
 // as a 500 under OnMissingField error. Served, the same condition blocks.
 func TestAConditionOnTheASsTypeIsReportedMissingAndNeverMatchedWithoutAKey(t *testing.T) {
 	const asn = `"is_vpn":false,"asn":{"asn":9009,"name":"M247 Europe SRL","domain":"m247global.com",%s` +
@@ -368,13 +371,12 @@ func TestAConditionOnTheASsTypeIsReportedMissingAndNeverMatchedWithoutAKey(t *te
 	}
 }
 
-// A free key's answer past its organization's full answers for the day carries
-// no is_vpn, and it reads false there: a condition on it never matches, and is
-// reported as a plan gap, said once as a warning and as a 500 under
+// An answer with no is_vpn holds nil there: a condition on it never matches,
+// and is reported as a plan gap, said once as a warning and as a 500 under
 // OnMissingField error, while the handler still gets the answer. Served, the
 // same condition blocks.
-func TestAConditionOnIsVpnIsReportedMissingAndNeverMatchedPastTheDaysFullAnswers(t *testing.T) {
-	const basics = `"is_relay":false,"is_tor":false,"trial_expired":true`
+func TestAConditionOnIsVpnIsReportedMissingAndNeverMatchedWhereTheAnswerLeavesItOut(t *testing.T) {
+	const basics = `"is_relay":false,"is_tor":false`
 	condition := middleware.Conditions{{"is_vpn": true}}
 
 	spent := newAPI(t, basics)
@@ -604,7 +606,7 @@ func TestTheREADMEsAppLooksUpTheVisitorWithOnlyAnAPIKey(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 				lookup := vpndetectionhttp.FromContext(r.Context())
-				if lookup.Result != nil && lookup.Result.IsVpn {
+				if lookup.Result != nil && vpndetection.BoolValue(lookup.Result.IsVpn) {
 					fmt.Fprintln(w, "Hello, VPN user")
 					return
 				}

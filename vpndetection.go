@@ -15,8 +15,8 @@ import (
 	"net"
 	"net/http"
 
-	vpndetection "github.com/vpndetection-io/sdk-go/v5"
-	"github.com/vpndetection-io/sdk-go/v5/middleware"
+	vpndetection "github.com/vpndetection-io/sdk-go/v6"
+	"github.com/vpndetection-io/sdk-go/v6/middleware"
 )
 
 // Options configure the middleware. Everything is optional except that you
@@ -36,8 +36,8 @@ type Options struct {
 	// OnError answers a request the middleware could not evaluate at all,
 	// which means a misconfiguration rather than a failed lookup - a condition
 	// naming a member your plan does not serve, with OnMissingField set to
-	// error. Defaults to 500. A failed LOOKUP never reaches this: it lets the
-	// request through with the reason on the context.
+	// error. Defaults to 500. A failed LOOKUP never reaches this, a capped one
+	// included: it lets the request through with the reason on the context.
 	OnError func(w http.ResponseWriter, r *http.Request, err error)
 }
 
