@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 2.2.9 - 2026-11-29
+
+### Features
+
+- Require sdk-go v5.25.0: a free key's answer without is_vpn is read, never refused ([`3658bc1`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/3658bc1c7dce93a3e3ff5d8a727850de87aa23cb))
+
 ## 2.2.8 - 2026-11-28
 
 ### Features
