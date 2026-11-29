@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.1 - 2026-11-29
+
+### Features
+
+- Require sdk-go v6.1.0: a capped lookup's error is a CappedError ([`878e56c`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/878e56c8b36ad4dcf267ac36da87edc3e6df4437))
+
 ## 3.0.0 - 2026-11-29
 
 ### Breaking changes
