@@ -1,6 +1,6 @@
 # [<img src="https://s3.vpndetection.io/vpndetection-public/brand/mark.svg" alt="VPNDetection" height="28"/>](https://vpndetection.io/) VPNDetection net/http Middleware
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/vpndetection-io/sdk-go-nethttp/v2.svg)](https://pkg.go.dev/github.com/vpndetection-io/sdk-go-nethttp/v2)
+[![Go Reference](https://pkg.go.dev/badge/github.com/vpndetection-io/sdk-go-nethttp/v3.svg)](https://pkg.go.dev/github.com/vpndetection-io/sdk-go-nethttp/v3)
 [![license](https://img.shields.io/github/license/vpndetection-io/sdk-go-nethttp.svg)](LICENSE)
 
 The official `net/http` middleware for the [VPNDetection](https://vpndetection.io) API: it checks each visitor's IP for VPN, Tor and proxy use, and can block them with a 403.
@@ -12,7 +12,7 @@ Anything that takes a `func(http.Handler) http.Handler` works with this: the sta
 ## Getting Started
 
 ```bash
-go get github.com/vpndetection-io/sdk-go-nethttp/v2
+go get github.com/vpndetection-io/sdk-go-nethttp/v3
 ```
 
 Requires Go 1.26 or newer.
@@ -27,7 +27,7 @@ import (
     "net/http"
     "os"
 
-    vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v2"
+    vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v3"
     vpndetection "github.com/vpndetection-io/sdk-go/v6"
     "github.com/vpndetection-io/sdk-go/v6/middleware"
 )

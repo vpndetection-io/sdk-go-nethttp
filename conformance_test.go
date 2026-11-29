@@ -20,7 +20,7 @@ import (
 	"sync"
 	"testing"
 
-	vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v2"
+	vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v3"
 	"github.com/vpndetection-io/sdk-go/v6/middleware"
 )
 
