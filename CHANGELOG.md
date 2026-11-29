@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Move the module path to /v3 ([`1327188`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/1327188fba994a007a7c5ad8b503eb786ffbee9e))
+- Require sdk-go v6.0.0: a capped lookup fails open, logged once a minute ([`f7a14e3`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/f7a14e3ebebf59558b290d79c5a4c8af257b13c7))
+
 ## 2.2.9 - 2026-11-29
 
 ### Features
