@@ -486,6 +486,28 @@ func TestDepthCountsTrustedHopsFromTheRight(t *testing.T) {
 	}
 }
 
+// A proxy that adds a line of its own rather than appending to the visitor's
+// leaves two X-Forwarded-For lines, which are one list (RFC 9110 section 5.3):
+// the visitor's forged first line is not the trusted hop. Header.Get returns
+// the first line alone, so through v3.0.1 the forgery was the address looked up.
+func TestARepeatedXForwardedForReadsAsOneList(t *testing.T) {
+	api := newAPI(t, "")
+	guard := vpndetectionhttp.Must(vpndetectionhttp.Options{Options: middleware.Options[*http.Request]{
+		Client:     api.client(t),
+		IPSelector: vpndetectionhttp.XFFIPSelector(1),
+	}})
+	handler := guard(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Add("X-Forwarded-For", "146.70.116.130")
+	request.Header.Add("X-Forwarded-For", publicIP)
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+
+	if got := api.addresses(); len(got) != 1 || got[0] != publicIP {
+		t.Errorf("asked about %v, want [%s], the proxy's line", got, publicIP)
+	}
+}
+
 // r.RemoteAddr carries a port, and an unstripped one reaches a lookup as a
 // malformed address rather than as the client.
 func TestTheDefaultSelectorStripsThePort(t *testing.T) {

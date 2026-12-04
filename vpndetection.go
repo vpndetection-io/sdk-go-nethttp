@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"strings"
 
 	vpndetection "github.com/vpndetection-io/sdk-go/v6"
 	"github.com/vpndetection-io/sdk-go/v6/middleware"
@@ -101,10 +102,17 @@ func FromContext(ctx context.Context) *middleware.Lookup {
 
 var selectors = middleware.BindSelectors(func(r *http.Request) middleware.RequestView {
 	return middleware.RequestView{
-		Header:      r.Header.Get,
+		Header:      joinedHeader(r.Header),
 		FrameworkIP: func() string { return peerIP(r) },
 	}
 })
+
+// A header sent on several lines is one comma-separated list in order (RFC 9110
+// section 5.3), and Header.Get returns the first line alone: a visitor's own
+// X-Forwarded-For line would stand in front of the one a proxy added.
+func joinedHeader(header http.Header) func(string) string {
+	return func(name string) string { return strings.Join(header.Values(name), ", ") }
+}
 
 // DefaultIPSelector is the socket peer, from r.RemoteAddr, which is the only
 // address net/http knows about.
