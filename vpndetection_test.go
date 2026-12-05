@@ -45,8 +45,11 @@ type fakeAPI struct {
 	asked  []string
 	body   string
 	status int
-	hang   bool
-	server *httptest.Server
+	// What an error status answers with, and the Retry-After it carries, if any.
+	errorBody  string
+	retryAfter string
+	hang       bool
+	server     *httptest.Server
 }
 
 func newAPI(t *testing.T, body string) *fakeAPI {
@@ -69,8 +72,15 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if a.status != 0 {
+		if a.retryAfter != "" {
+			w.Header().Set("Retry-After", a.retryAfter)
+		}
 		w.WriteHeader(a.status)
-		fmt.Fprint(w, `{"error":"boom"}`)
+		if a.errorBody == "" {
+			fmt.Fprint(w, `{"error":"boom"}`)
+			return
+		}
+		fmt.Fprint(w, a.errorBody)
 		return
 	}
 	body := a.body
