@@ -3,11 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/vpndetection-io/sdk-go-nethttp/v3.svg)](https://pkg.go.dev/github.com/vpndetection-io/sdk-go-nethttp/v3)
 [![license](https://img.shields.io/github/license/vpndetection-io/sdk-go-nethttp.svg)](LICENSE)
 
-The official `net/http` middleware for the [VPNDetection](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp) API: it checks each visitor's IP for VPN, Tor and proxy use, and can block them with a 403.
-
-It classifies the visitor behind each request as VPN, residential proxy, Tor, hosting, CDN or relay, and puts the answer on the request context. Blocking is opt-in.
-
-Anything that takes a `func(http.Handler) http.Handler` works with this: the standard library, [chi](https://github.com/go-chi/chi), [gorilla/mux](https://github.com/gorilla/mux), and echo through `echo.WrapMiddleware`. Gin has its own handler type and its own package, [sdk-go-gin](https://github.com/vpndetection-io/sdk-go-gin).
+Go middleware for `net/http` that looks each visitor up and puts the answer in the request's context, for any router that takes a handler. It says whether they come from a VPN, Tor, a proxy or a privacy relay, using the [VPNDetection](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp) API. For Gin there is [a package of its own](https://github.com/vpndetection-io/sdk-go-gin).
 
 ## Getting Started
 
@@ -15,166 +11,188 @@ Anything that takes a `func(http.Handler) http.Handler` works with this: the sta
 go get github.com/vpndetection-io/sdk-go-nethttp/v3
 ```
 
-Requires Go 1.26 or newer.
+It needs Go 1.26 or newer, and an API key in `VPNDETECTION_API_KEY` ([make a free one](https://app.vpndetection.io/auth/signup?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp), no card needed).
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp) and pass it in. A free key returns the core fields on its organization's quota, with `is_vpn` and Tor and relay detection among them. Past the quota, the lookup fails with `quota_exceeded` until the quota resets ([below](#when-a-lookup-fails)). A paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp)): among them the hosting, CDN and proxy flags, the provider behind each flag, `is_bot` (whether an automated client such as a search engine's crawler uses the address), `bot`, whose bot it is and whether its operator vouches for the address, and the AS's `type`. A field your plan does not answer is absent from the answer.
+This server takes files from people who have no account, which is also how a stranger gets you to host something you'd rather not. It refuses Tor before the handler runs, and the handler asks people on a VPN to confirm an email address first:
 
 ```go
 package main
 
 import (
-    "fmt"
+    "log"
+    "log/slog"
     "net/http"
     "os"
 
     vpndetectionhttp "github.com/vpndetection-io/sdk-go-nethttp/v3"
     vpndetection "github.com/vpndetection-io/sdk-go/v6"
-    "github.com/vpndetection-io/sdk-go/v6/middleware"
 )
 
+func share(w http.ResponseWriter, r *http.Request) {
+    visitor := vpndetectionhttp.FromContext(r.Context())
+    switch {
+    case visitor == nil || visitor.Result == nil: // no answer, so record: take the file, log why
+        slog.Warn("upload not checked", "visitor", visitor)
+    case vpndetection.BoolValue(visitor.Result.IsRelay):
+        // allow: an iPhone, or somebody at work
+    case vpndetection.BoolValue(visitor.Result.IsVpn): // ask
+        http.Error(w, "Confirm your email address, then send the file again.", http.StatusForbidden)
+        return
+    }
+    w.WriteHeader(http.StatusCreated) // save r.Body here
+}
+
 func main() {
-    guard := vpndetectionhttp.Must(vpndetectionhttp.Options{
-        Options: middleware.Options[*http.Request]{
-            APIKey: os.Getenv("VPNDETECTION_API_KEY"),
-        },
-    })
+    var options vpndetectionhttp.Options
+    options.APIKey = os.Getenv("VPNDETECTION_API_KEY")
+    options.BlockCondition = vpndetectionhttp.Conditions{{"is_tor": true}}
+    check := vpndetectionhttp.Must(options)
 
     mux := http.NewServeMux()
-    mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-        lookup := vpndetectionhttp.FromContext(r.Context())
-        if lookup.Result != nil && vpndetection.BoolValue(lookup.Result.IsVpn) {
-            fmt.Fprintln(w, "Hello, VPN user")
-            return
-        }
-        fmt.Fprintln(w, "Hello")
-    })
-
-    http.ListenAndServe(":8080", guard(mux))
+    mux.Handle("POST /files", check(http.HandlerFunc(share)))
+    log.Fatal(http.ListenAndServe(":8080", mux))
 }
 ```
 
-By default nothing is blocked. Every request gets a `Lookup` on its context and your own code decides what to do with it, since whether a VPN visitor is a problem depends on what they're doing.
+**Keep the first case.** Once your quota is used, `Result` is `nil`, and a handler that goes straight to `visitor.Result.IsVpn` panics on every upload. `visitor` itself is `nil` where the check isn't mounted, as in a test that calls `share` directly. `Must` panics too, at startup, if the options make no sense, and `New` returns the error instead.
 
-`Must` panics on a misconfiguration, which suits a package-level variable. `New` returns the error instead.
+## Behind a proxy, name the header
 
-## Blocking
-
-Set a `BlockCondition` and a matching request is answered with `403` and never reaches your handlers.
+`net/http` knows one address, the one that connected (`r.RemoteAddr`), and has no setting for a proxy you trust. So with nginx on the same machine, every visitor is `127.0.0.1`, a private address that can't be a VPN. Nobody is flagged, and the log says once that it `resolved the client address as 127.0.0.1` (or `::1`). That's right on your laptop. On a server it means nobody is being checked. Behind a CDN you don't even get the warning, since the address is public and everyone is judged as the CDN's own server. Name the header that holds the visitor's address:
 
 ```go
-Options: middleware.Options[*http.Request]{
-    APIKey:         os.Getenv("VPNDETECTION_API_KEY"),
-    BlockCondition: middleware.Conditions{{"is_vpn": true}},
-},
+// nginx, with: proxy_set_header X-Real-IP $remote_addr;
+options.IPSelector = vpndetectionhttp.HeaderIPSelector("X-Real-IP")
+
+// A load balancer that adds the visitor to the end of X-Forwarded-For
+options.IPSelector = vpndetectionhttp.XFFIPSelector(1)
+
+// Cloudflare
+options.IPSelector = vpndetectionhttp.HeaderIPSelector("CF-Connecting-IP")
 ```
 
-A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered. That lets it reach the evidence, not just the flags:
+The number is how many proxies you have. Count them exactly: ask for more entries than the header holds and you get the first one, which the visitor can write. All three believe their header on every connection, so make the proxy the only way in, by listening on `127.0.0.1` or with a firewall that admits nobody else. [The visitor's address](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp) covers longer chains.
+
+## Mount it in chi, gorilla/mux or echo
+
+`check` is a `func(http.Handler) http.Handler`, so it goes wherever your router takes one:
 
 ```go
-// one provider
-middleware.Conditions{{"is_vpn": true, "vpn": middleware.BlockCondition{"provider": "nordvpn"}}}
+router.With(check).Post("/files", share)              // chi, one route
+subrouter.Use(check)                                  // gorilla/mux, a group of them
+e.POST("/files", upload, echo.WrapMiddleware(check))  // echo; use c.Request().Context() in the handler
+```
 
-// a numeric threshold
-middleware.Conditions{{"resproxy": middleware.BlockCondition{"hits": vpndetectionhttp.Gte(5)}}}
+If chi already works out the visitor's address, which it can from 5.3 on, use what it found (`middleware` is chi's own package here):
 
-// any of these
-middleware.Conditions{{"vpn": middleware.BlockCondition{
-    "confidence": vpndetectionhttp.AnyOf("high", "medium"),
+```go
+router.Use(middleware.ClientIPFromXFF("10.0.0.0/8"))
+options.IPSelector = func(r *http.Request) string { return middleware.GetClientIP(r.Context()) }
+```
+
+Take chi's older `RealIP` out, though. It overwrites `r.RemoteAddr` from a header anyone can send, and this middleware would then check whatever address the visitor made up.
+
+Mount the check on the routes where the answer changes something, so that every other page costs no lookup and makes nobody wait. Build it once and use the same `check` on all of them, since the answers it remembers are kept inside it.
+
+## Refuse more than Tor
+
+`BlockCondition` is written in the shape of an answer, with the API's own field names. A visitor whose answer fits gets a `403` with `{"error":"access denied"}`, and your handler never runs:
+
+```go
+// Tor, or any VPN
+vpndetectionhttp.Conditions{{"is_tor": true}, {"is_vpn": true}}
+
+// A datacenter proxy that was seen on at least half of the last 90 days
+vpndetectionhttp.Conditions{{"dcproxy": vpndetectionhttp.BlockCondition{
+    "hits_days_pct": vpndetectionhttp.Gte(50),
 }}}
 
-// a bot, on a plan that answers it
-middleware.Conditions{{"is_bot": true}}
-
-// a list is OR
-middleware.Conditions{{"is_tor": true}, {"is_resproxy": true}}
+// An address that GPTBot or ClaudeBot crawls from
+vpndetectionhttp.Conditions{{"bot": vpndetectionhttp.BlockCondition{
+    "agents": vpndetectionhttp.AnyOf("GPTBot", "ClaudeBot"),
+}}}
 ```
 
-Values are matched by equality, strings without regard to case. `AnyOf` means any-of. `Gte`, `Gt`, `Lte` and `Lt` compare numbers and chain into a range (`Gte(5).Lt(100)`); every bound you give must hold. A member the answer holds as a list (`web`, `pubproxy.protocols`, `bittorrent.clients`, `bot.agents`, `bot.categories`) is never matched, so block on its flag alone (`is_bot`). Members set to `false` or `nil` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic.
+Inside one pair of braces everything has to match, and of several pairs any one is enough. `agents` holds a list in the answer too, where one match will do. For numbers there are `Gte`, `Gt`, `Lte` and `Lt`, and `Gte(50).Lt(90)` is a range.
 
-### Let a verified crawler through
+There's no way to write an exception, because a `false` is ignored: `{"is_hosting": true, "is_relay": false}` refuses every server. Many iPhones come from one, since that's where iCloud Private Relay runs, and some of its addresses turn up in residential proxy networks too. So a rule about servers or residential proxies goes in the handler, below the relay case.
 
-`AllowBots` sends a request's own `User-Agent` header with its lookup when it names a crawler, and a request whose answer verifies that agent, Googlebot from one of Google's own addresses, is never refused, whatever the condition matches. The answer is still on the context, its verdict in `lookup.Result.UserAgent`:
+The last two conditions need a [paid plan that answers those fields](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp). On any other key they never match, and one warning in the log says so. A detail that's missing inside an object your plan does have, such as `vpn.confidence`, isn't even warned about, so look one address up and see that it's there.
 
-```go
-Options: middleware.Options[*http.Request]{
-    APIKey:         os.Getenv("VPNDETECTION_API_KEY"),
-    BlockCondition: middleware.Conditions{{"is_hosting": true}},
-    AllowBots:      true,
-},
-```
-
-Not every plan answers the verdict ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp)): on a key whose plan does not, no crawler is let through, and the middleware warns once. With `AllowBots` on, a condition can refuse a crawler forging its agent: `middleware.Conditions{{"user_agent": middleware.BlockCondition{"verdict": "spoofed"}}}`. It is off by default; off, no agent is sent, and the cache holds one answer per address rather than one per address and agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `Bot.Verified` is true.
-
-Replace the refusal with `OnBlocked`:
+To answer in your own words, set `OnBlocked`. It runs in place of your handler and has to write the response:
 
 ```go
-OnBlocked: func(w http.ResponseWriter, r *http.Request, lookup *middleware.Lookup) {
-    http.Error(w, "VPN not allowed", http.StatusForbidden)
-},
-```
-
-## Where the client address comes from
-
-Get this setting right, or none of the above works.
-
-By default the middleware uses `r.RemoteAddr`, with the port stripped. **`net/http` has no trusted-proxy setting**, so that is the socket peer and nothing else. If your app sits behind nginx, a load balancer, or a CDN, every visitor arrives wearing your proxy's address, and that is the address that gets checked: VPN visitors pass unnoticed, and if it is a hosting address, a hosting rule blocks everyone. nginx on the same machine is `127.0.0.1` and a load balancer usually has a private address, which the middleware answers locally without a lookup, flagging nobody and logging a warning.
-
-For an edge that writes the address into its own header, name the header:
-
-```go
-IPSelector: vpndetectionhttp.HeaderIPSelector("CF-Connecting-IP"),  // or True-Client-IP
-```
-
-That header is read from every connection, whatever your proxy settings, so name it only when your edge is the one way in: let only its published address ranges reach the app, or have your own proxy drop the header from every other connection. Otherwise a visitor who reaches the app directly picks the address that gets looked up.
-
-`XFFIPSelector(0)` reads the left-most `X-Forwarded-For` entry. The left-most entry is whatever the caller sent, since proxies append to that header, so trust it only when an edge you control overwrites it. If you know how many proxies sit in front, count from the right instead: `XFFIPSelector(1)` is the address your nearest proxy saw.
-
-Anything else, pass your own function. It receives the request and returns an address:
-
-```go
-IPSelector: func(r *http.Request) string { return r.Header.Get("X-Real-IP") },
-```
-
-If the address resolves to a private one, the middleware says so once through its logger. That is expected on localhost and is the signal to fix your configuration anywhere else.
-
-## When a lookup fails
-
-The request is let through, and the reason is on `Lookup.Err`. Our outage should not become yours, so a network failure, an exhausted quota or a rejected key all fail open.
-
-```go
-lookup := vpndetectionhttp.FromContext(r.Context())
-if lookup.Err != nil {
-    slog.Warn("vpndetection unavailable", "err", lookup.Err)
+options.OnBlocked = func(w http.ResponseWriter, r *http.Request, visitor *vpndetectionhttp.Lookup) {
+    http.Error(w, "We don't take files over Tor.", http.StatusForbidden)
 }
 ```
 
-Set `FailClosed: true` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
+## Refuse servers, but not Googlebot
 
-**A spent quota is a failed lookup.** A key whose organization has spent its quota is refused by the API with a `429`, which the base library returns as a `quota_exceeded` error until the quota resets. The request is let through with nothing attached but that error (`Lookup.Result` is nil, `Lookup.Err` is the error, and no `BlockCondition` is evaluated), and `FailClosed` refuses it as any failed lookup. Each `quota_exceeded` is logged, at error level, naming `quota_exceeded`, at most once a minute per middleware, so a site whose key ran out sees it. An answer whose `cap_reached` is true (none is today) fails the same way and shares that line.
-
-## Cost and latency
-
-Answers are cached per middleware for an hour, so a returning visitor costs nothing, and private addresses never leave the process. A cache miss is one request to our API, bounded at 2500 ms by default and not retried: on a request path, failing open fast beats holding a visitor while we retry. Change either with `Timeout` and `Retries` in the options, not on a client: the middleware sets both on every lookup it makes. The cache is sized on a client you build yourself (`vpndetection.WithCache`) and pass as `Client`.
-
-Wrap the routes that matter rather than the whole server, or skip what you do not care about:
+The pages that show those files draw scrapers, and scrapers run on servers. So does Googlebot, and a rule on `is_hosting` shuts out both. Set `options.AllowBots = true`, and the user agent of anything that calls itself a crawler is looked up along with its address. Then the order in that page's handler is this:
 
 ```go
-Skip: func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/static") },
+case vpndetection.BoolValue(visitor.Result.IsRelay):
+    // allow
+case visitor.Result.UserAgent != nil && visitor.Result.UserAgent.Verdict == vpndetection.VerdictVerified:
+    // allow: the crawler's owner vouches for this address
+case vpndetection.BoolValue(visitor.Result.IsHosting):
+    http.Error(w, "This page isn't open to servers.", http.StatusForbidden)
+    return
 ```
 
-If you already hold a `vpndetection.Client`, pass it as `Client` and the middleware will share it rather than building a second cache.
+A crawler whose claim holds gets past any `BlockCondition` as well. All of this takes a plan that answers both `is_hosting` and `user_agent`. On a plan with the first alone, the real Googlebot is refused with everyone else.
 
-Beyond a few million distinct visitors a day, stop calling the API per request: [download the dataset](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp#databases) and look addresses up locally instead.
+## When no answer comes
 
-## Absent is not false
+The file still arrives. Your handler runs with a `nil` `Result` and the reason in `Err`, and the condition is skipped, so Tor gets in as well. With `options.FailClosed = true` it's the other way around, and a visitor nobody could check is refused.
 
-A free key's answer leaves out `IsBot`, `IsHosting`, `IsCdn`, the five proxy flags (`IsResproxy`, `IsDcproxy`, `IsMobproxy`, `IsIspproxy` and `IsPubproxy`) and the carrier, satellite, SSH, SMTP, web, DNS resolver and BitTorrent flags, the AS's `Type`, and of the detail behind each flag it answers only Tor's and relay's. A field your plan does not include is a nil pointer, which means "not in your plan" rather than "checked, and no". `IsVpn` and `Asn.Type` are pointers too, and nil where the answer leaves them out, so an absent one never reads as "not a VPN".
+Of all the failures, the middleware logs only a used-up quota, as an error, at most once a minute. A revoked key looks like a quiet day unless your handler logs the visitor, as `share` does. Look for `unauthorized` in those lines: it means the key is wrong or revoked, and nobody is checked until you replace it.
+
+## What a visitor waits for
+
+The first request from an address waits for a lookup, and the answer is then kept for an hour. A lookup gets 2.5 seconds and no second try. One that needs longer still finishes, and its answer is there for the visitor's next request. It remembers 10,000 addresses, and a busier site can pass a client built with a larger `vpndetection.WithCache` as `options.Client`. With millions of different visitors a day you may prefer [a database on your own disk](https://docs.vpndetection.io/get-started/api-or-database?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp).
+
+## Test it without a proxy or a VPN
+
+`httptest.NewRequest` comes from `192.0.2.1`, an address set aside for examples, so your existing tests cost no lookups and refuse nobody. To see a refusal, come from a Tor node:
 
 ```go
-vpndetection.BoolValue(lookup.Result.IsHosting)  // when you only want the flag
+func TestTorIsRefused(t *testing.T) {
+    r := httptest.NewRequest("POST", "/files", nil)
+    r.RemoteAddr = "109.70.100.1:4000"
+    w := httptest.NewRecorder()
+    handler.ServeHTTP(w, r) // your mux, with the check mounted
+    if w.Code != http.StatusForbidden {
+        t.Errorf("a Tor node got %d", w.Code)
+    }
+}
 ```
 
-A `BlockCondition` naming a member your plan does not serve can never match, so the middleware warns once instead of failing silently. Set `OnMissingField: middleware.MissingFieldError` to make it an error. A condition on `is_bot`, `asn.type` or `is_vpn` is reported missing where the answer lacks it, never matched.
+The test needs your key and spends a lookup. Try `168.222.67.123` as well, an ExpressVPN server in Istanbul, and `130.41.255.20`, where offices on Prisma Access come out. That one should get in.
+
+## Options
+
+| Field | What it's for | If you leave it out |
+| --- | --- | --- |
+| `APIKey` | your key | |
+| `Client` | a `*vpndetection.Client` you already have, so that both share one cache; `APIKey` is then ignored | the middleware makes its own |
+| `BlockCondition` | who gets a `403` | nobody |
+| `OnBlocked` | your own refusal | a short JSON body |
+| `IPSelector` | where the visitor's address is | `r.RemoteAddr` |
+| `Skip` | requests to leave alone; `FromContext` is `nil` for them | none |
+| `AllowBots` | let a verified crawler past any condition | off |
+| `FailClosed` | refuse when no answer comes | off |
+| `OnMissingField` | what to do about a condition your plan can't match: `MissingFieldWarn`, `MissingFieldError` or `MissingFieldIgnore`, from `sdk-go/v6/middleware` | warn, once |
+| `OnError` | the response to a request that `MissingFieldError` stops | a `500` |
+| `Timeout` | the longest a visitor waits for the lookup | 2.5 seconds |
+| `Retries` | further tries, as a pointer: `new(1)` | none |
+| `Logger` | a `*slog.Logger` for the warnings | `slog.Default()` |
+| `BaseURL` | a stub of the API, for your tests | the API |
+
+## Fields your plan leaves out
+
+Such a field is `nil`, and `BoolValue` makes that `false`, although nobody checked. [Plans and fields](https://docs.vpndetection.io/get-started/plans-and-fields?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp#a-missing-field-is-not-false) says which rule needs which plan.
 
 ## Other Libraries
 

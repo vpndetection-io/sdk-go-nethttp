@@ -652,27 +652,28 @@ func TestTheREADMEsAppLooksUpTheVisitorWithOnlyAnAPIKey(t *testing.T) {
 			http.DefaultTransport = api
 			t.Cleanup(func() { http.DefaultTransport = saved })
 
-			guard := vpndetectionhttp.Must(vpndetectionhttp.Options{
-				Options: middleware.Options[*http.Request]{APIKey: key},
-			})
+			var options vpndetectionhttp.Options
+			options.APIKey = key
+			options.BlockCondition = vpndetectionhttp.Conditions{{"is_tor": true}}
+			check := vpndetectionhttp.Must(options)
 			mux := http.NewServeMux()
-			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				lookup := vpndetectionhttp.FromContext(r.Context())
-				if lookup.Result != nil && vpndetection.BoolValue(lookup.Result.IsVpn) {
-					fmt.Fprintln(w, "Hello, VPN user")
+			mux.Handle("POST /files", check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				visitor := vpndetectionhttp.FromContext(r.Context())
+				if visitor != nil && visitor.Result != nil && vpndetection.BoolValue(visitor.Result.IsVpn) {
+					http.Error(w, "Confirm your email address, then send the file again.", http.StatusForbidden)
 					return
 				}
-				fmt.Fprintln(w, "Hello")
-			})
+				w.WriteHeader(http.StatusCreated)
+			})))
 
 			// The socket peer is the visitor, and a forged header names nobody.
-			request := httptest.NewRequest(http.MethodGet, "/", nil)
+			request := httptest.NewRequest(http.MethodPost, "/files", nil)
 			request.RemoteAddr = publicIP + ":4567"
 			request.Header.Set("X-Forwarded-For", "45.83.91.9")
 			recorder := httptest.NewRecorder()
-			guard(mux).ServeHTTP(recorder, request)
-			if body := recorder.Body.String(); body != "Hello, VPN user\n" {
-				t.Errorf("answered %q, want the VPN visitor's page", body)
+			mux.ServeHTTP(recorder, request)
+			if body := recorder.Body.String(); !strings.HasPrefix(body, "Confirm your email address") {
+				t.Errorf("answered %d %q, want the VPN visitor asked for an email", recorder.Code, body)
 			}
 			if got := api.last(); got.path != "/"+publicIP || got.auth != map[bool]string{true: "Bearer key"}[key != ""] {
 				t.Errorf("asked %+v, want /%s with the key only when one is set", got, publicIP)
