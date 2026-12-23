@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.6 - 2026-12-23
+
+### Fixes
+
+- Require sdk-go v6.2.3: allowBots keeps public addresses only and knows 14 more crawlers; no zone in the log ([`75585b2`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/75585b2f1c694c624c15c151e2ad74a843318a0d))
+
 ## 3.0.5 - 2026-12-22
 
 ### Fixes
