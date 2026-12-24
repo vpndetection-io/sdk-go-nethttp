@@ -117,7 +117,7 @@ Inside one pair of braces everything has to match, and of several pairs any one 
 
 There's no way to write an exception, because a `false` is ignored: `{"is_hosting": true, "is_relay": false}` refuses every server. Many iPhones come from one, since that's where iCloud Private Relay runs, and some of its addresses turn up in residential proxy networks too. So a rule about servers or residential proxies goes in the handler, below the relay case.
 
-The last two conditions need a [paid plan that answers those fields](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp). On any other key they never match, and one warning in the log says so. A detail that's missing inside an object your plan does have, such as `vpn.confidence`, isn't even warned about, so look one address up and see that it's there.
+The last two conditions need a [paid plan that answers those fields](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-go-nethttp). On any other key they never match, and a warning in the log names them. The same goes for a detail your plan leaves out of an object it does answer, such as `vpn.confidence`.
 
 To answer in your own words, set `OnBlocked`. It runs in place of your handler and has to write the response:
 
@@ -147,7 +147,7 @@ A crawler whose claim holds gets past any `BlockCondition` as well. All of this 
 
 The file still arrives. Your handler runs with a `nil` `Result` and the reason in `Err`, and the condition is skipped, so Tor gets in as well. With `options.FailClosed = true` it's the other way around, and a visitor nobody could check is refused.
 
-Of all the failures, the middleware logs only a used-up quota, as an error, at most once a minute. A revoked key looks like a quiet day unless your handler logs the visitor, as `share` does. Look for `unauthorized` in those lines: it means the key is wrong or revoked, and nobody is checked until you replace it.
+The middleware writes failures to the log by itself, each sort once a minute at most: a used-up quota or a refused key as an error, and a timeout, a network failure, a rate limit or a server error as a warning. Your handler can record each visitor who got through unchecked, as `share` does. If the log says `unauthorized` or `forbidden`, the key was refused, and nobody is checked until you fix it.
 
 ## What a visitor waits for
 
@@ -187,7 +187,7 @@ The test needs your key and spends a lookup. Try `168.222.67.123` as well, an Ex
 | `OnError` | the response to a request that `MissingFieldError` stops | a `500` |
 | `Timeout` | the longest a visitor waits for the lookup | 2.5 seconds |
 | `Retries` | further tries, as a pointer: `new(1)` | none |
-| `Logger` | a `*slog.Logger` for the warnings | `slog.Default()` |
+| `Logger` | a `*slog.Logger` for the middleware's log lines | `slog.Default()` |
 | `BaseURL` | a stub of the API, for your tests | the API |
 
 ## Fields your plan leaves out
