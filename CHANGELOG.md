@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.7 - 2026-12-24
+
+### Features
+
+- Require sdk-go v6.3.0: failed lookups are logged, and a long User-Agent is cut ([`31f88b6`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/31f88b6b9391f85cf0d1298fc45d36323a2d06c9))
+
 ## 3.0.6 - 2026-12-23
 
 ### Fixes
