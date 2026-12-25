@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.8 - 2026-12-25
+
+### Features
+
+- Require sdk-go v6.4.0: only an IP address is looked up, and 7 more crawlers are known ([`57fbc92`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/57fbc92fa102eaa6782d03b37e75cd4cae83574e))
+
 ## 3.0.7 - 2026-12-24
 
 ### Features
