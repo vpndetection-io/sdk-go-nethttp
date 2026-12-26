@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.9 - 2026-12-26
+
+### Features
+
+- Require sdk-go v6.5.0: a withheld crawler agent is reported, and 8 more crawlers are known ([`9b81332`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/9b81332704b177e54cda4a6cfeb7d4b247476487))
+
 ## 3.0.8 - 2026-12-25
 
 ### Features
