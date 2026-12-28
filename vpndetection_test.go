@@ -715,3 +715,18 @@ func (a *apiHost) last() apiRequest {
 	}
 	return a.sent[len(a.sent)-1]
 }
+
+// The options embed the middleware's, which hides the key when printed, so
+// logging these gives it away no more than logging those.
+func TestPrintedOptionsHoldNoKey(t *testing.T) {
+	options := vpndetectionhttp.Options{Options: middleware.Options[*http.Request]{
+		APIKey: "s3cretkey", BaseURL: "https://alice:s3cretpw@api.example.test",
+	}}
+	for _, verb := range []string{"%v", "%+v", "%#v"} {
+		for _, value := range []any{options, &options} {
+			if said := fmt.Sprintf(verb, value); strings.Contains(said, "s3cret") {
+				t.Errorf("%s printed %s", verb, said)
+			}
+		}
+	}
+}
