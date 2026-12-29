@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.12 - 2026-12-29
+
+### Fixes
+
+- Require sdk-go v6.6.1: read an address written with its port, and three more crawlers ([`40ea6bc`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/40ea6bc0595728916dc0fc4227f2c9cb1355e724))
+- Show OnBlocked and OnError when Options are printed ([`96b2145`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/96b2145ffd256bbfaa1ce471433283b50b80b98a))
+
 ## 3.0.11 - 2026-12-28
 
 ### Features
