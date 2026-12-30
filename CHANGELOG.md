@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.1.2 are described by their release commits.
 
+## 3.0.13 - 2026-12-30
+
+### Features
+
+- Require sdk-go v6.7.0: two more crawlers, and hide a numeric password in printed options ([`956dff8`](https://github.com/vpndetection-io/sdk-go-nethttp/commit/956dff8c4763edc7c12cd90968e4c12ed360730e))
+
 ## 3.0.12 - 2026-12-29
 
 ### Fixes
